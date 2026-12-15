@@ -1,6 +1,6 @@
 /**
  * Saves Horizon's JSON (transaction, operations, effects) for every evidence hash, and the RPC's
- * getTransaction for Soroban ones, so the evidence outlives the testnet reset (2026-12-16 17:00 UTC)
+ * getTransaction for Soroban ones, so the evidence outlives a testnet reset
  * that wipes the history every stellar.expert link opens. Public chain data only. Stellar TESTNET.
  *
  *   pnpm archive-tx --from-md EVIDENCE.md                  month 1 -> evidence/2026-10/tx/ (the generated month-2 block is skipped)

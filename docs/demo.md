@@ -72,7 +72,7 @@ The second walkthrough covers the three month-2 deliverables, with two Freighter
 11. **CI.** The green `no-server-side-signing` job.
 12. **EVIDENCE.md.** Every item above, with its archived transaction JSON.
 
-If the testnet was reset before recording, the walkthrough says so: SDF reset testnet on 2026-12-16, the stack was rebuilt by script with the same addresses, and the pool has new contract ids.
+If the testnet was reset before recording, the walkthrough says so: SDF reset testnet on the announced date, the stack was rebuilt by script with the same addresses, and the pool has new contract ids.
 
 ## Timing
 

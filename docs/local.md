@@ -75,7 +75,7 @@ pnpm ops-check         # read-only: health, sponsor and channel XLM, offers and 
 pnpm redeploy-after-reset       # read-only plan of the testnet rebuild; every step "done" on a healthy testnet
 ```
 
-Evidence: these scripts write JSON under `evidence/2026-12/<phase>/` (`EVIDENCE_PHASE`; unset it is `pre-reset` until the 2026-12-16 reset and an error after it); see [evidence/2026-12/README.md](../evidence/2026-12/README.md). After a testnet reset follow [testnet-reset](testnet-reset.md).
+Evidence: these scripts write JSON under `evidence/2026-12/<phase>/` (`EVIDENCE_PHASE`; unset it is `pre-reset`; after an announced reset set it to `post-reset`); see [evidence/2026-12/README.md](../evidence/2026-12/README.md). After a testnet reset follow [testnet-reset](testnet-reset.md).
 
 ## 6. Troubleshooting
 

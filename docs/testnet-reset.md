@@ -1,6 +1,6 @@
 # Testnet reset: rebuild runbook
 
-SDF resets Stellar **testnet** periodically; the next reset is **2026-12-16 17:00 UTC**. A reset deletes
+SDF resets Stellar **testnet** periodically and announces each reset at least two weeks ahead ([Stellar docs](https://developers.stellar.org/docs/learn/fundamentals/networks)). A reset deletes
 every account, trustline, offer, contract and transaction. This page is how Corra comes back with the same
 addresses. Mainnet is never involved.
 
@@ -19,7 +19,7 @@ the SOW names: never use it for a reset.
 
 ## Before the reset
 
-1. Archive every evidence hash before **2026-12-16 17:00 UTC**, while Horizon still serves it:
+1. Archive every evidence hash before the announced reset time, while Horizon still serves it:
    `pnpm archive-tx --phase pre-reset --all` and `pnpm archive-tx --from-md EVIDENCE.md`. Soroban (pool)
    transactions also need the RPC's copy, which it keeps only for a short window: archive them within days
    of the run. After the reset, `archive-tx` refuses a pre-reset run (exit 2).

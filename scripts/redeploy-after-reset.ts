@@ -1,5 +1,5 @@
 /**
- * Rebuilds Corra's testnet side after an SDF testnet reset (next: 2026-12-16 17:00 UTC) with the
+ * Rebuilds Corra's testnet side after an SDF testnet reset with the
  * same team keys, so every address and SAC id the SOW names stays; only the Blend pool gets new ids.
  * Each step has a read-only check; --plan (the default) prints done | todo | blocked, --run runs
  * only the steps not done and proves afterwards what it did not touch. Stellar TESTNET only.

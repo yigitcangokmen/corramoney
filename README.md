@@ -163,7 +163,7 @@ This is not only a security posture, it is what makes the architecture legally c
 
 **Analytics.** The app counts usage with a self-hosted, cookie-less GoatCounter (stats.corra.money): one page view per visit and three named events, `wallet-connect`, `quote` and `sign`. Each hit sends the path (`/` or the event name), the page title, the query string, the screen width and a referrer: the browser's referrer for the page view, the participant tag from the visit's link (`?utm_source=U3`) or nothing for an event. Never an address, an amount, a hash, an id or an error text ([risks](docs/risks.md) R25).
 
-**Testnet resets.** SDF resets Stellar testnet from time to time (next: 2026-12-16 17:00 UTC). Every evidence transaction is archived as raw JSON in the repo before that, and `pnpm redeploy-after-reset` rebuilds the testnet side with the same keys, so the addresses stay the same ([docs/testnet-reset.md](docs/testnet-reset.md)).
+**Testnet resets.** SDF resets Stellar testnet from time to time. Every evidence transaction is archived as raw JSON in the repo, and `pnpm redeploy-after-reset` rebuilds the testnet side with the same keys, so the addresses stay the same ([docs/testnet-reset.md](docs/testnet-reset.md)).
 
 ---
 

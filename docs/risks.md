@@ -99,7 +99,7 @@
 
 ## R11 - Testnet is not permanent
 
-**The risk.** SDF resets testnet periodically, clearing all accounts, assets, contracts and transaction history; the next reset is 2026-12-16 17:00 UTC. Every artifact in the evidence is a testnet hash or a deployed address.
+**The risk.** SDF resets testnet periodically, clearing all accounts, assets, contracts and transaction history, and announces each reset at least two weeks ahead ([Stellar docs](https://developers.stellar.org/docs/learn/fundamentals/networks)). Every artifact in the evidence is a testnet hash or a deployed address.
 
 **What it costs.** After a reset, every stellar.expert link stops resolving, the app stops working until the accounts are rebuilt, and the pool stays down until Blend redeploys its factory.
 

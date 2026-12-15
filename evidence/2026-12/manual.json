@@ -42,7 +42,7 @@
   ],
   "pins": {},
   "notes": {
-    "reset": "",
+    "reset": "Every transaction cited below is also archived as Horizon JSON under `evidence/2026-12/pre-reset/tx/` (month 1 under `evidence/2026-10/tx/`), so the record does not depend on testnet history. If SDF resets testnet, `pnpm redeploy-after-reset` rebuilds the stack with the same team keys ([docs/testnet-reset.md](docs/testnet-reset.md)).",
     "blend": ""
   },
   "deviations": []
