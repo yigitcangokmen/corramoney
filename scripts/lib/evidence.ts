@@ -31,17 +31,20 @@ export const SEED = /(?<![A-Za-z0-9])S[A-Z2-7]{55}(?![A-Za-z0-9])/;
 const HASH = /^[0-9a-f]{64}$/;
 const MAX_FILE_BYTES = 2 * 1024 * 1024;
 
-/** SDF's testnet reset (docs/testnet-reset.md): evidence written after it is post-reset. */
-export const RESET_AT = '2026-12-16T17:00:00.000Z';
+/**
+ * The instant of an SDF-announced testnet reset (docs/testnet-reset.md), or null while none is announced.
+ * Set it when SDF announces one: evidence written after it is post-reset.
+ */
+export const RESET_AT: string | null = null;
 
 /**
- * EVIDENCE_PHASE; unset, 'pre-reset' before RESET_AT and an error from then on (a fresh shell after the
+ * EVIDENCE_PHASE; unset, 'pre-reset' (before RESET_AT when a reset is announced) and an error from then on (a fresh shell after the
  * reset must not write into pre-reset/, C6-1). Anything else throws "EVIDENCE_PHASE must be pre-reset or post-reset".
  */
-export function phaseOf(env: NodeJS.ProcessEnv = process.env, now: Date = new Date()): Phase {
+export function phaseOf(env: NodeJS.ProcessEnv = process.env, now: Date = new Date(), resetAt: string | null = RESET_AT): Phase {
   const v = env.EVIDENCE_PHASE;
   if (v === undefined || v === '') {
-    if (now.getTime() >= Date.parse(RESET_AT)) throw new Error('the testnet was reset: set EVIDENCE_PHASE=post-reset (or pre-reset explicitly)');
+    if (resetAt && now.getTime() >= Date.parse(resetAt)) throw new Error('the testnet was reset: set EVIDENCE_PHASE=post-reset (or pre-reset explicitly)');
     return 'pre-reset';
   }
   if (v !== 'pre-reset' && v !== 'post-reset') throw new Error('EVIDENCE_PHASE must be pre-reset or post-reset');
@@ -554,9 +557,10 @@ export function replaceBlock(md: string, block: string): string {
 // Checks
 
 /** A pre-reset source written after the reset (a shell that wrote post-reset runs into pre-reset/, C6-1): one line each. */
-export function lateSources(all: Source[]): string[] {
-  return all.filter((s) => s.phase === 'pre-reset' && s.at !== '' && Date.parse(s.at) >= Date.parse(RESET_AT))
-    .map((s) => `${s.item}: ${s.file} is pre-reset evidence written at ${s.at}, after the testnet reset (${RESET_AT}); move it to post-reset/`);
+export function lateSources(all: Source[], resetAt: string | null = RESET_AT): string[] {
+  if (!resetAt) return [];
+  return all.filter((s) => s.phase === 'pre-reset' && s.at !== '' && Date.parse(s.at) >= Date.parse(resetAt))
+    .map((s) => `${s.item}: ${s.file} is pre-reset evidence written at ${s.at}, after the testnet reset (${resetAt}); move it to post-reset/`);
 }
 
 /** Problems with forbidden content under `paths` (files or directories): `token=`, a seed, a file over 2 MB. */

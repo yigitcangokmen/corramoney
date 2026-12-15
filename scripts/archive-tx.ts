@@ -154,7 +154,7 @@ async function main() {
       const root = await get(`${HORIZON}/`);
       if (root && Number(root.core_latest_ledger) < highestLedger) {
         fail(`testnet was reset (Horizon at ledger ${root.core_latest_ledger}, the evidence reaches ${highestLedger}); `
-          + 'the pre-reset archive had to be made before 2026-12-16 17:00 UTC', 2);
+          + 'the pre-reset archive had to be made before the reset', 2);
       }
     }
     for (const w of citedMissing) console.error(`  cited but not on Horizon: ${w.hash} (${w.source})`);

@@ -24,13 +24,20 @@ test('EV1 phaseOf: default pre-reset, post-reset ok, anything else throws', () =
   assert.equal(phaseOf({ EVIDENCE_PHASE: 'post-reset' }), 'post-reset');
   assert.throws(() => phaseOf({ EVIDENCE_PHASE: 'post' }), /EVIDENCE_PHASE must be pre-reset or post-reset/);
   // C6-1: unset after the reset instant is an error, not a silent pre-reset; an explicit value still works
+  const AT = '2026-12-16T17:00:00.000Z';
   const before = new Date('2026-12-16T16:59:59.999Z');
   const after = new Date('2026-12-16T17:00:00.000Z');
-  assert.equal(phaseOf({}, before), 'pre-reset');
-  assert.throws(() => phaseOf({}, after), /the testnet was reset: set EVIDENCE_PHASE=post-reset \(or pre-reset explicitly\)/);
-  assert.throws(() => phaseOf({ EVIDENCE_PHASE: '' }, after), /the testnet was reset/);
-  assert.equal(phaseOf({ EVIDENCE_PHASE: 'post-reset' }, after), 'post-reset');
-  assert.equal(phaseOf({ EVIDENCE_PHASE: 'pre-reset' }, after), 'pre-reset');
+  assert.equal(phaseOf({}, before, AT), 'pre-reset');
+  assert.throws(() => phaseOf({}, after, AT), /the testnet was reset: set EVIDENCE_PHASE=post-reset \(or pre-reset explicitly\)/);
+  assert.throws(() => phaseOf({ EVIDENCE_PHASE: '' }, after, AT), /the testnet was reset/);
+  assert.equal(phaseOf({ EVIDENCE_PHASE: 'post-reset' }, after, AT), 'post-reset');
+  assert.equal(phaseOf({ EVIDENCE_PHASE: 'pre-reset' }, after, AT), 'pre-reset');
+});
+
+test('EV1b no announced reset (null): unset stays pre-reset at any date and no source is late', () => {
+  const later = new Date('2027-06-01T00:00:00.000Z');
+  assert.equal(phaseOf({}, later, null), 'pre-reset');
+  assert.deepEqual(lateSources([src('D2.supply', { file: 'pre-reset/d2/pool-check-a.json', at: '2027-06-01T00:00:00.000Z' })], null), []);
 });
 
 test('EV2 originOf', () => {
@@ -434,6 +441,6 @@ test('EV16 evidence-index --check: a pre-reset source written at or after the re
   const ok = src('D2.supply', { file: 'pre-reset/d2/pool-check-a.json', at: '2026-12-16T16:59:59.999Z' });
   const late = src('D2.withdraw', { file: 'pre-reset/d2/pool-check-b.json', at: '2026-12-16T17:00:00.000Z' });
   const post = src('D2.withdraw', { phase: 'post-reset', file: 'post-reset/d2/pool-check-c.json', at: '2026-12-20T00:00:00.000Z' });
-  assert.deepEqual(lateSources([ok, late, post, src('D1.history', { file: 'manual.json', at: '' })]),
+  assert.deepEqual(lateSources([ok, late, post, src('D1.history', { file: 'manual.json', at: '' })], '2026-12-16T17:00:00.000Z'),
     ['D2.withdraw: pre-reset/d2/pool-check-b.json is pre-reset evidence written at 2026-12-16T17:00:00.000Z, after the testnet reset (2026-12-16T17:00:00.000Z); move it to post-reset/']);
 });
