@@ -69,12 +69,22 @@ export function failureCode(resultXdr: string): string {
   }
 }
 
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
 export function createHorizonGateway(opts: {
   horizonUrl: string;
   networkPassphrase: string;
   sponsor: Sponsor;
+  /**
+   * After a submission timeout, how often and how long submitPayment looks the hash up before
+   * answering pending. Horizon itself already waited about 30 s for the 504, so a short look suffices.
+   */
+  pollMs?: number;
+  waitMs?: number;
 }): StellarGateway {
   const horizon = new S.Horizon.Server(opts.horizonUrl, { allowHttp: opts.horizonUrl.startsWith('http://') });
+  const pollMs = opts.pollMs ?? 2_000;
+  const waitMs = opts.waitMs ?? 10_000;
 
   /**
    * Follows the network's inclusion fee, so a surge does not leave every retry underbidding until
@@ -108,6 +118,23 @@ export function createHorizonGateway(opts: {
     }
   }
 
+  /**
+   * Horizon timed out on the submission (504, no result codes): the transaction may still land, or
+   * (core 30 no longer includes one that would fail) never. Looks the hash up until it lands or
+   * waitMs passes; pending then, for the caller to recheck later.
+   */
+  async function awaitLanding(hash: string): Promise<SubmitOutcome> {
+    for (const until = Date.now() + waitMs; ; await sleep(pollMs)) {
+      const t = await getTransaction(hash);
+      if (t.status === 'SUCCESS') return { kind: 'success', hash: t.hash ?? hash, ledger: t.ledger! };
+      if (t.status === 'FAILED') {
+        const codes = t.codes?.startsWith('op_') ? { transaction: 'tx_failed', operations: [t.codes] } : { transaction: t.codes };
+        return { kind: t.codes === 'op_over_source_max' ? 'cap_exceeded' : 'failed', hash: t.hash ?? hash, codes };
+      }
+      if (Date.now() >= until) return { kind: 'pending', hash };
+    }
+  }
+
   return {
     getTransaction,
 
@@ -136,6 +163,7 @@ export function createHorizonGateway(opts: {
       } catch (e: any) {
         if (!e?.response?.data) throw e;
         const out = classifySubmitError(e.response.data);
+        if (out.kind === 'pending') return awaitLanding(hash);
         // A failed-in-ledger tx is on chain, but Horizon's error body does not always carry its hash.
         if ((out.kind === 'cap_exceeded' || out.kind === 'failed') && !out.hash) {
           const landed = await getTransaction(hash);

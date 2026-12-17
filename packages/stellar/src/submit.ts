@@ -6,7 +6,13 @@ export type SubmitOutcome =
   | { kind: 'expired'; codes: unknown }
   /** the sequence moved outside the minSeqNum window, or its account is gone (merged): permanently dead. */
   | { kind: 'bad_seq'; codes: unknown }
-  | { kind: 'failed'; hash?: string; codes: unknown };
+  | { kind: 'failed'; hash?: string; codes: unknown }
+  /**
+   * Submitted, outcome not known: Horizon timed out (504) without result codes and the transaction
+   * is not on chain yet. Since core 30 a transaction that would fail (op_over_source_max) is not
+   * included at all, so it may land later or never; the caller rechecks it, never calls it failed.
+   */
+  | { kind: 'pending'; hash: string };
 
 type HorizonErrorData = {
   extras?: {
@@ -22,6 +28,8 @@ export function classifySubmitError(data: HorizonErrorData | undefined): SubmitO
   const txCode = codes?.inner_transaction ?? codes?.transaction;
   const ops = codes?.operations ?? [];
 
+  // A submission timeout names the hash but carries no result codes: not an outcome yet.
+  if (!codes && hash) return { kind: 'pending', hash };
   if (ops.includes('op_over_source_max') || ops.includes('op_over_sendmax')) {
     return { kind: 'cap_exceeded', hash, codes };
   }

@@ -217,6 +217,7 @@ stateDiagram-v2
     SIGNED --> EXPIRED: timebound passed before cash-in
     CASH_IN --> ONCHAIN: submit the signed XDR
     CASH_IN --> EXPIRED: submission landed after maxTime
+    CASH_IN --> CAP_EXCEEDED: never landed by maxTime, route now above the signed cap
     ONCHAIN --> CREDITED: settles atomically
     ONCHAIN --> CAP_EXCEEDED: over sendMax, nothing moved
     ONCHAIN --> FAILED: landed failed for another reason

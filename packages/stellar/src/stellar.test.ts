@@ -381,6 +381,87 @@ describe('fee-bump bid (audit follow-ups)', () => {
   });
 });
 
+describe('Horizon 30 submission timeout (core 30 does not include a transaction that would fail)', () => {
+  /** The body Horizon 30.0.0 answers on testnet (2026-12-17) for a strict-receive whose cost exceeds sendMax. */
+  const timeout = (hash: string) => ({
+    type: 'https://stellar.org/horizon-errors/transaction_submission_timeout',
+    title: 'Transaction Submission Timeout',
+    status: 504,
+    detail: 'Your transaction submission request has timed out.',
+    extras: { envelope_xdr: 'AAAABQAAAAA=', hash },
+  });
+
+  it('classifySubmitError: a 504 with a hash and no result codes is pending, not failed', () => {
+    expect(classifySubmitError(timeout('ab'.repeat(32)))).toEqual({ kind: 'pending', hash: 'ab'.repeat(32) });
+  });
+
+  /** A fee-bump-wrapped path payment that failed in a ledger with OVER_SENDMAX. */
+  function overSendmaxResult() {
+    const x = S.xdr;
+    const op = x.OperationResult.opInner(x.OperationResultTr.pathPaymentStrictReceive(x.PathPaymentStrictReceiveResult.pathPaymentStrictReceiveOverSendmax()));
+    const inner = new x.InnerTransactionResult({
+      feeCharged: x.Int64.fromString('100'), result: x.InnerTransactionResultResult.txFailed([op]), ext: x.InnerTransactionResultExt.v0(),
+    });
+    return new x.TransactionResult({
+      feeCharged: x.Int64.fromString('200'),
+      result: x.TransactionResultResult.txFeeBumpInnerFailed(new x.InnerTransactionResultPair({ transactionHash: Buffer.alloc(32), result: inner })),
+      ext: x.TransactionResultExt.v0(),
+    }).toXDR('base64');
+  }
+
+  /** Horizon that answers every submission with the 504 above, then `landed(n)` for the n-th lookup of the hash (null: 404). */
+  async function submitAgainst(landed: (n: number) => Record<string, unknown> | null) {
+    let hash = '';
+    let lookups = 0;
+    const server = createServer((req, res) => {
+      let body = '';
+      req.on('data', (c) => (body += c));
+      req.on('end', () => {
+        res.setHeader('content-type', 'application/json');
+        const path = new URL(req.url!, 'http://x').pathname;
+        if (path === '/fee_stats') return res.end(JSON.stringify({ last_ledger_base_fee: '100', ledger_capacity_usage: '0.1' }));
+        if (req.method === 'POST' && path === '/transactions') {
+          const tx = S.TransactionBuilder.fromXDR(decodeURIComponent(new URLSearchParams(body).get('tx') ?? ''), NP);
+          hash = Buffer.from(tx.hash()).toString('hex');
+          res.statusCode = 504;
+          return res.end(JSON.stringify(timeout(hash)));
+        }
+        if (hash && path === `/transactions/${hash}`) {
+          const t = landed(++lookups);
+          if (t) return res.end(JSON.stringify({ id: hash, hash, ledger: 9, memo_type: 'none', _links: { ledger: { href: '/ledgers/9' } }, ...t }));
+        }
+        res.statusCode = 404;
+        res.end(JSON.stringify({ status: 404 }));
+      });
+    });
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+    try {
+      const gw = createHorizonGateway({
+        horizonUrl: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, networkPassphrase: NP, sponsor, pollMs: 5, waitMs: 200,
+      });
+      return { out: await gw.submitPayment(signedPayment()), hash, lookups };
+    } finally {
+      server.close();
+    }
+  }
+
+  it('polls the hash after a 504: a landed SUCCESS is success', async () => {
+    const r = await submitAgainst((n) => (n < 3 ? null : { successful: true, result_xdr: '' }));
+    expect(r.out).toEqual({ kind: 'success', hash: r.hash, ledger: 9 });
+  });
+
+  it('polls the hash after a 504: landed FAILED with op_over_source_max is cap_exceeded', async () => {
+    const r = await submitAgainst((n) => (n < 2 ? null : { successful: false, result_xdr: overSendmaxResult() }));
+    expect(r.out).toMatchObject({ kind: 'cap_exceeded', hash: r.hash });
+  });
+
+  it('polls the hash after a 504, bounded: never found is pending with the hash, not failed', async () => {
+    const r = await submitAgainst(() => null);
+    expect(r.out).toEqual({ kind: 'pending', hash: r.hash });
+    expect(r.lookups).toBeGreaterThan(1);
+  });
+});
+
 
 describe('balance mode (D1)', () => {
   const params = {

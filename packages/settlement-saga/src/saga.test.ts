@@ -67,8 +67,11 @@ class FakeGateway implements StellarGateway {
       ? { status: s, ledger: 1, codes: this.landedCodes.get(hash), hash: this.outer.get(hash), ...(memo ? { memoHash: memo } : {}) }
       : { status: 'NOT_FOUND' as const };
   }
+  /** Every blob submitted, in order. */
+  blobs: string[] = [];
   async submitPayment(xdr: string): Promise<SubmitOutcome> {
     this.submits++;
+    this.blobs.push(xdr);
     const inner = S.TransactionBuilder.fromXDR(xdr, NP) as S.Transaction;
     const hash = Array.from(inner.hash(), (b) => b.toString(16).padStart(2, '0')).join('');
     const out = this.outcomes.shift() ?? { kind: 'success', hash, ledger: 1 };
@@ -343,6 +346,63 @@ describe('timebound expiry', () => {
     gw.getTransaction = async (h) => (first ? ((first = false), { status: 'NOT_FOUND' as const }) : real(h));
     expect((await saga.reconcile(p.id)).state).toBe('CASH_IN');
     expect((await saga.reconcile(p.id)).state).toBe('CREDITED');
+  });
+});
+
+describe('Horizon 30: a submission the network did not include (504, no result codes)', () => {
+  const afterDeadline = (p: { maxTime: number }) => { t = p.maxTime * 1000 + 3 * 60_000; };
+  const aboveCap = (maxSend: Money) => ({ path: [USDC], source: { asset: maxSend.asset, raw: maxSend.raw + 1n } });
+
+  it('pending is not terminal: the reconciler resubmits the same blob, and a later landing settles it', async () => {
+    const { q, p } = await confirmed();
+    await cashIn(p.id, q.maxSend);
+    gw.outcomes.push({ kind: 'pending', hash: 'bump' }, { kind: 'pending', hash: 'bump' });
+    expect((await saga.reconcile(p.id)).state).toBe('CASH_IN');
+    expect((await saga.reconcile(p.id)).state).toBe('CASH_IN');
+    expect(gw.blobs).toEqual([p.signedXdr, p.signedXdr]);
+    expect((await saga.events(p.id)).map((e) => e.to)).not.toContain('FAILED');
+    gw.landed.set(p.innerTxHash, 'SUCCESS');
+    expect((await saga.reconcile(p.id)).state).toBe('CREDITED');
+  });
+
+  it('never landed by maxTime and the path now costs more than the signed sendMax: CAP_EXCEEDED, not EXPIRED', async () => {
+    const { q, p } = await confirmed();
+    await cashIn(p.id, q.maxSend);
+    gw.outcomes.push({ kind: 'pending', hash: 'bump' });
+    expect((await saga.reconcile(p.id)).state).toBe('CASH_IN');
+    gw.route = aboveCap(q.maxSend);
+    afterDeadline(p);
+    const done = await saga.reconcile(p.id);
+    expect(done.state).toBe('CAP_EXCEEDED');
+    expect(done.signedXdr).toBeNull();
+    expect(done.legs.find((l) => l.kind === 'cash_in')?.status).toBe('CONFIRMED');
+    expect((await saga.events(p.id)).at(-1)!.data).toMatchObject({
+      cost: toDecimal(gw.route.source), sendMax: toDecimal(q.maxSend),
+    });
+    // Nothing landed, so a re-sign still reuses the deposit.
+    gw.route = { path: [USDC], source: fromDecimal(MXN, '329.3190139') };
+    const q2 = await getQuote();
+    const retry = await saga.resign(p.id, q2.id, sign(q2), 'idem-retry');
+    expect((await saga.reconcile(retry.id)).state).toBe('CREDITED');
+  });
+
+  it('never landed by maxTime and the path is still within the cap: EXPIRED', async () => {
+    const { q, p } = await confirmed();
+    await cashIn(p.id, q.maxSend);
+    gw.outcomes.push({ kind: 'pending', hash: 'bump' });
+    expect((await saga.reconcile(p.id)).state).toBe('CASH_IN');
+    afterDeadline(p);
+    const done = await saga.reconcile(p.id);
+    expect(done.state).toBe('EXPIRED');
+    expect((await saga.events(p.id)).at(-1)!.data).toMatchObject({ reason: 'maxTime passed before the payment landed' });
+  });
+
+  it('a payment that never reached cash-in still expires as EXPIRED when the price moved', async () => {
+    const { q, p } = await confirmed();
+    gw.route = aboveCap(q.maxSend);
+    afterDeadline(p);
+    expect((await saga.reconcile(p.id)).state).toBe('EXPIRED');
+    expect(gw.submits).toBe(0);
   });
 });
 

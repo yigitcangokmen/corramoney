@@ -75,6 +75,7 @@ stateDiagram-v2
     SIGNED --> EXPIRED: maxTime passed
     CASH_IN --> ONCHAIN: signed XDR submitted
     CASH_IN --> EXPIRED: submission landed after maxTime
+    CASH_IN --> CAP_EXCEEDED: never landed by maxTime, route now above the signed cap
     ONCHAIN --> CREDITED: settles
     ONCHAIN --> CAP_EXCEEDED: op_over_source_max, nothing moved
     ONCHAIN --> FAILED: landed failed for another reason, codes kept
@@ -88,7 +89,7 @@ stateDiagram-v2
 |---|---|
 | QUOTED | SIGNED |
 | SIGNED | CASH_IN, EXPIRED |
-| CASH_IN | ONCHAIN, EXPIRED |
+| CASH_IN | ONCHAIN, EXPIRED, CAP_EXCEEDED |
 | ONCHAIN | CREDITED, CAP_EXCEEDED, FAILED |
 | CREDITED / EXPIRED / CAP_EXCEEDED / FAILED | *(terminal)* |
 
@@ -109,6 +110,8 @@ stateDiagram-v2
 **`CASH_IN -> EXPIRED` covers a real race.** Cash-in can be confirmed just before `maxTime` and the submission land just after it. The network rejects it with `tx_too_late` and it never enters a ledger, exactly like a `SIGNED` expiry, so it exits the same way. Before calling a payment dead the orchestrator checks whether the signed transaction already landed (a concurrent submission may have won), so a `tx_bad_seq` from a lost race is settled, not expired.
 
 **What `CAP_EXCEEDED` looks like on chain.** The transaction fails at the operation level with `op_over_source_max` (Horizon's name for the protocol's `PATH_PAYMENT_STRICT_RECEIVE_OVER_SENDMAX`), so it lands in a ledger as a failed transaction. No path payment is applied and the sender keeps the deposited asset in an account only they can sign for, but the fee and the sequence number are consumed, so the signed blob is spent.
+
+Since stellar-core 30 (testnet, December 2026) such a transaction is no longer included at all: Horizon answers `504 transaction_submission_timeout` with the hash and no result codes, and the transaction never lands. The gateway treats that answer as pending, not failed: it looks the hash up for a few seconds, and the reconciler resubmits the same blob until `maxTime` (the sequence can only be consumed once). If it still has not landed after `maxTime` and the grace period, and the strict-receive route for the destination amount now costs more than the signed `sendMax`, the payment closes `CASH_IN -> CAP_EXCEEDED` (no `ONCHAIN`, nothing consumed, the blob is dead because of its `maxTime`); otherwise it is `EXPIRED`.
 
 ## 3. Progress protocol (idempotent)
 

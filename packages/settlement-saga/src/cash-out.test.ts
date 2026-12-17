@@ -447,6 +447,20 @@ describe('C6b an error body alone never clears a blob that may have landed', () 
     expect((await leg(p.id))!.status).toBe('CONFIRMED');
   });
 
+  it('pending (Horizon 30: a 504 with a hash, not seen on chain) keeps the record; the blob lands later and the completed callback confirms', async () => {
+    const p = await payment();
+    const b = blob();
+    gw.outcomes.push({ kind: 'pending', hash: 'env-p' });
+    const err = await co.submit({ paymentId: p.id, ref: 'w-1', signedXdr: b.xdr }).catch((e) => e);
+    expect(err).toMatchObject({ code: 'SEND_FAILED', status: 502, retriable: true });
+    expect(await leg(p.id)).toMatchObject({ txHash: b.hash });
+    landNow(b);
+    t += 31_000;
+    expect(await co.reconcile()).toBe(1);
+    await co.onCallback(callback('w-1', 'CONFIRMED'));
+    expect((await leg(p.id))!.status).toBe('CONFIRMED');
+  });
+
   it('a replay with a coded rejection while the chain shows nothing keeps the record (never cleared on a replay without a chain answer)', async () => {
     const p = await payment();
     const b = blob();

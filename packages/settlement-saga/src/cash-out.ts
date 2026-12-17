@@ -206,15 +206,15 @@ export function createCashOuts(deps: CashOutsDeps) {
       const after = await tryConfirm(await reload(p.id));
       return { payment: after, events: await store.events(p.id), txHash: out.hash, ledger: out.ledger, replay };
     }
-    const codes = firstOpCode(out.codes);
+    const codes = firstOpCode(out.kind === 'pending' ? undefined : out.codes);
     // tx_too_late on a first send: the network's clock passed maxTime, so the blob can never enter a
     // ledger. On a replay it may already have landed (core checks time bounds before the sequence): ask the chain.
     if (out.kind === 'expired' && !replay) {
       await clear(p, bound.hash, 'rejected', codes);
       throw E.cashOutFailed(codes);
     }
-    // bad_seq, failed, cap_exceeded: the error body alone does not prove the blob never landed (a
-    // replay after a lost answer meets its own landed sequence; a 504 carries no codes). Ask the chain.
+    // bad_seq, failed, cap_exceeded, pending: the error body alone does not prove the blob never landed
+    // (a replay after a lost answer meets its own landed sequence; a 504 carries no codes). Ask the chain.
     const t = await gateway.getTransaction(bound.hash);
     if (t.status === 'SUCCESS') {
       await recordOnchain(p, bound.hash, t.hash ?? bound.hash, t.ledger);
@@ -228,7 +228,7 @@ export function createCashOuts(deps: CashOutsDeps) {
     }
     // Not on chain: a first send that core refused with a result code (tx_insufficient_fee, ...)
     // never entered the queue. Anything else may still land; the reconciler clears it after maxTime.
-    if (!replay && out.kind !== 'bad_seq' && hasResultCode(out.codes)) {
+    if (!replay && out.kind !== 'bad_seq' && out.kind !== 'pending' && hasResultCode(out.codes)) {
       await clear(p, bound.hash, 'rejected', codes);
       throw E.cashOutFailed(codes);
     }

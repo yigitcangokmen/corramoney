@@ -403,7 +403,7 @@ export function createSaga(deps: SagaDeps) {
     }
 
     if (p.state === 'ONCHAIN') return p; // only written once the transaction is known to have landed
-    if (pastDeadline(p)) return (await expire(p, 'maxTime passed before the payment landed')) ?? reload(paymentId);
+    if (pastDeadline(p)) return (await closeUnlanded(p)) ?? reload(paymentId);
     if (nowSec() >= p.maxTime || !p.signedXdr) return p;
 
     const out = await gateway.submitPayment(p.signedXdr);
@@ -415,8 +415,9 @@ export function createSaga(deps: SagaDeps) {
     if (out.kind === 'bad_seq' && (await sequenceLeftWindow(p))) {
       return (await expire(p, SEQUENCE_GONE)) ?? reload(paymentId);
     }
-    // expired, bad_seq or a transient rejection: nothing landed. Retry until the deadline, then
-    // expire after confirming once more that nothing landed (a concurrent submission may have won).
+    // expired, bad_seq, pending (a submission timeout) or a transient rejection: nothing landed. Retry
+    // the same blob until the deadline, then expire after confirming once more that nothing landed (a
+    // concurrent submission may have won).
     return p;
   }
 
@@ -514,13 +515,28 @@ export function createSaga(deps: SagaDeps) {
     if (p.kind === 'balance') log({ evt, id: p.id, publicId: p.publicId, ledger, codes });
   }
 
-  async function expire(p: Payment, reason: string, extra: Record<string, unknown> = {}) {
+  /**
+   * A cashed-in payment whose blob did not land by maxTime. Since core 30 a strict-receive that
+   * would fail op_over_source_max is not included at all (Horizon answers 504, the transaction never
+   * lands), so when the route now costs more than the signed sendMax (quote.maxSend, bound at
+   * confirm) the user hears that the price moved past the cap: CAP_EXCEEDED. Otherwise EXPIRED.
+   */
+  async function closeUnlanded(p: Payment) {
+    const route = await gateway.findStrictReceivePath({ sourceAsset: p.quote.maxSend.asset, dest: p.quote.dest });
+    if (route && compare(route.source, p.quote.maxSend) > 0) {
+      return expire(p, 'the route cost passed the signed cap before the payment landed',
+        { cost: toDecimal(route.source), sendMax: toDecimal(p.quote.maxSend) }, 'CAP_EXCEEDED');
+    }
+    return expire(p, 'maxTime passed before the payment landed');
+  }
+
+  async function expire(p: Payment, reason: string, extra: Record<string, unknown> = {}, to: 'EXPIRED' | 'CAP_EXCEEDED' = 'EXPIRED') {
     // Last look at the chain before calling it dead.
     const landed = await gateway.getTransaction(p.innerTxHash);
     if (landed.status !== 'NOT_FOUND') {
       return settle(p, landed.status === 'SUCCESS' ? 'success' : outcomeOf(landed.codes), landed.hash ?? p.innerTxHash, landed.codes, landed.ledger);
     }
-    return move(p, 'EXPIRED', { signedXdr: null, legs: [{ kind: 'cash_in', status: p.state === 'SIGNED' ? 'FAILED' : 'CONFIRMED' }] },
+    return move(p, to, { signedXdr: null, legs: [{ kind: 'cash_in', status: p.state === 'SIGNED' ? 'FAILED' : 'CONFIRMED' }] },
       { reason, ...extra });
   }
 

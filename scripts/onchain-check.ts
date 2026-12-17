@@ -11,13 +11,14 @@
  *   4. the signed blob is fee-bumped (CAP-15) and submitted: recipient credited; on chain the
  *      transaction source is the payment account, the operation source the sender, both hold 0 XLM,
  *      and a second sender-signed blob at the same payment-account sequence is refused (tx_bad_seq)
- *   5. failure paths: sendMax too low -> cap exceeded; maxTime passed -> expired
+ *   5. failure paths: sendMax too low -> cap exceeded (or, since stellar-core 30, not included: a
+ *      504 and the transaction never lands while the route costs more than sendMax); maxTime passed -> expired
  *
  * Usage: pnpm onchain-check
  */
 import * as S from '@stellar/stellar-sdk';
 import { readFileSync } from 'node:fs';
-import { fiatAsset, fromDecimal, TESTNET, toDecimal, withSlippage, type Money } from '../packages/shared/src';
+import { compare, fiatAsset, fromDecimal, TESTNET, toDecimal, withSlippage, type Money } from '../packages/shared/src';
 import {
   assertBoundPayment,
   buildPaymentAccountSetup,
@@ -165,11 +166,29 @@ async function main() {
   const lowCap = fromDecimal(MXN, toDecimal({ asset: MXN, raw: route.source.raw / 2n }));
   const capBlob = await signPayment(sender, z, recipient.publicKey(), dest, lowCap, route.path);
   await cashIn(sender.publicKey(), lowCap);
+  const recipientBefore = await balance(recipient.publicKey(), 'TESTPHP');
+  const capStarted = Date.now();
   const cap = await gateway.submitPayment(capBlob);
-  console.log(`   outcome: ${cap.kind} ${'hash' in cap ? link(cap.hash) : ''}`);
+  console.log(`   outcome: ${cap.kind} after ${((Date.now() - capStarted) / 1000).toFixed(1)} s ${'hash' in cap ? link(cap.hash) : ''}`);
   console.log(`   codes: ${JSON.stringify((cap as any).codes)}`);
-  if (cap.kind !== 'cap_exceeded') throw new Error('expected cap_exceeded');
-  console.log(`   recipient TESTPHP unchanged: ${await balance(recipient.publicKey(), 'TESTPHP')}`);
+  if (cap.kind === 'cap_exceeded') {
+    console.log('   old network behaviour: included in a ledger as a failed transaction (op_over_source_max)');
+  } else if (cap.kind === 'pending') {
+    // stellar-core 30: a transaction that would fail is not included; Horizon answers 504 and it never lands.
+    const capHash = Buffer.from(S.TransactionBuilder.fromXDR(capBlob, NP).hash()).toString('hex');
+    const onChain = (await gateway.getTransaction(capHash)).status;
+    check(onChain === 'NOT_FOUND', `the low-cap transaction is on Horizon (${onChain})`);
+    const nowRoute = await gateway.findStrictReceivePath({ sourceAsset: MXN, dest });
+    check(!!nowRoute && compare(nowRoute.source, lowCap) > 0,
+      `current path cost ${nowRoute ? toDecimal(nowRoute.source) : 'none'} is not above sendMax ${toDecimal(lowCap)}`);
+    console.log('   new network behaviour (core 30): not included, Horizon timed out without result codes, the transaction is not on Horizon');
+    console.log(`   current path cost ${toDecimal(nowRoute!.source)} > sendMax ${toDecimal(lowCap)}: the saga closes it CAP_EXCEEDED after maxTime`);
+  } else {
+    throw new Error(`expected cap_exceeded or pending, got ${cap.kind}`);
+  }
+  const recipientAfter = await balance(recipient.publicKey(), 'TESTPHP');
+  check(recipientAfter === recipientBefore, `recipient TESTPHP changed: ${recipientBefore} -> ${recipientAfter}`);
+  console.log(`   recipient TESTPHP unchanged: ${recipientAfter}`);
 
   console.log('\n5b. expired: maxTime already passed');
   const oldBlob = await signPayment(sender, z, recipient.publicKey(), dest, sendMax, route.path, now() - 120, 60);
